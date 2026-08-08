@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 
 type EditPostPageProps = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; success?: string }>;
 };
 
 type AccountRow = {
@@ -174,7 +174,7 @@ export default async function EditPostPage({
       scheduledAtLocal: toLocalDateTime(destination.scheduled_at),
     })),
   };
-  const { error } = await searchParams;
+  const { error, success } = await searchParams;
 
   return (
     <main className="min-h-screen bg-slate-100 px-4 py-8">
@@ -197,6 +197,12 @@ export default async function EditPostPage({
         {error ? (
           <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             {errorMessages[error] ?? "投稿を更新できませんでした。"}
+          </div>
+        ) : null}
+
+        {success === "created" ? (
+          <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+            投稿を保存しました。続けてInstagram用画像9枚を設定できます。
           </div>
         ) : null}
 

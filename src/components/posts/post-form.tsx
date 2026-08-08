@@ -37,6 +37,11 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
   );
   const [timezoneOffset] = useState(() => new Date().getTimezoneOffset());
   const formAction = initialValue ? updatePost : createPost;
+  const hasSelectedInstagram = accounts.some(
+    (account) =>
+      selectedAccountIds.has(account.id) &&
+      account.platformName.toLowerCase() === "instagram",
+  );
 
   function toggleAccount(accountId: string) {
     setSelectedAccountIds((current) => {
@@ -152,6 +157,12 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
                         defaultValue={initialDestination?.scheduledAtLocal ?? ""}
                       />
                     </label>
+                    {!initialValue &&
+                    account.platformName.toLowerCase() === "instagram" ? (
+                      <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-700">
+                        投稿を保存すると次の画面に移動し、Instagram用画像9枚を設定できます。
+                      </p>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -165,7 +176,11 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
         type="submit"
         disabled={selectedAccountIds.size === 0}
       >
-        {initialValue ? "変更を保存" : "投稿を保存"}
+        {initialValue
+          ? "変更を保存"
+          : hasSelectedInstagram
+            ? "保存して画像9枚を設定"
+            : "投稿を保存"}
       </button>
     </form>
   );

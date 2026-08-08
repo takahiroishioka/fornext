@@ -125,7 +125,7 @@ export async function createPost(formData: FormData) {
   }
 
   revalidatePath("/posts");
-  redirect("/posts?success=created");
+  redirect(`/posts/${post.id}/edit?success=created`);
 }
 
 export async function updatePost(formData: FormData) {
