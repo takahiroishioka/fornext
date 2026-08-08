@@ -108,6 +108,30 @@ function articleBodyFromHtml(html: string) {
   return match ? htmlToText(match[2]) : "";
 }
 
+function noteBodyFromHtml(html: string) {
+  const openingTag = /<div\b[^>]*\bdata-name=["']body["'][^>]*>/i.exec(html);
+  if (!openingTag || openingTag.index === undefined) return "";
+
+  const contentStart = openingTag.index + openingTag[0].length;
+  const divTags = /<\/?div\b[^>]*>/gi;
+  divTags.lastIndex = contentStart;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+
+  while ((match = divTags.exec(html))) {
+    if (/^<\/div/i.test(match[0])) {
+      depth -= 1;
+      if (depth === 0) {
+        return htmlToText(html.slice(contentStart, match.index));
+      }
+    } else {
+      depth += 1;
+    }
+  }
+
+  return "";
+}
+
 function longestContent(candidates: string[]) {
   return candidates
     .map((candidate) => htmlToText(candidate))
@@ -185,6 +209,7 @@ export async function POST(request: NextRequest) {
     // cannot hide a longer article body.
     const content = longestContent([
       structured.content,
+      noteBodyFromHtml(html),
       articleBodyFromHtml(html),
       metaContent(html, "description"),
     ]);
