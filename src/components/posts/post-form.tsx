@@ -36,6 +36,14 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
     new Set(initialAccountIds ?? []),
   );
   const [timezoneOffset] = useState(() => new Date().getTimezoneOffset());
+  const [sourceUrl, setSourceUrl] = useState(initialValue?.sourceUrl ?? "");
+  const [title, setTitle] = useState(initialValue?.title ?? "");
+  const [sourceContent, setSourceContent] = useState(
+    initialValue?.sourceContent ?? "",
+  );
+  const [isSourceLoaded, setIsSourceLoaded] = useState(Boolean(initialValue));
+  const [isLoadingSource, setIsLoadingSource] = useState(false);
+  const [sourceError, setSourceError] = useState("");
   const formAction = initialValue ? updatePost : createPost;
   const hasSelectedInstagram = accounts.some(
     (account) =>
@@ -55,6 +63,43 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
     });
   }
 
+  async function importSource() {
+    setSourceError("");
+    setIsLoadingSource(true);
+
+    try {
+      const response = await fetch("/api/source/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: sourceUrl }),
+      });
+      const result = (await response.json()) as {
+        content?: string;
+        error?: string;
+        resolvedUrl?: string;
+        title?: string;
+      };
+
+      if (!response.ok || !result.title) {
+        setSourceError(
+          result.error === "invalid_url"
+            ? "公開されているnote記事のURLを入力してください。"
+            : "記事を読み込めませんでした。手動入力へ切り替えることもできます。",
+        );
+        return;
+      }
+
+      setSourceUrl(result.resolvedUrl ?? sourceUrl);
+      setTitle(result.title);
+      setSourceContent(result.content ?? "");
+      setIsSourceLoaded(true);
+    } catch {
+      setSourceError("記事を読み込めませんでした。通信状態を確認してください。");
+    } finally {
+      setIsLoadingSource(false);
+    }
+  }
+
   return (
     <form action={formAction} className="space-y-6">
       <input name="timezone_offset" type="hidden" value={timezoneOffset} />
@@ -63,39 +108,87 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
       ) : null}
 
       <label className="block text-sm font-medium text-slate-700">
-        投稿タイトル
-        <input
-          className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
-          name="title"
-          type="text"
-          maxLength={200}
-          defaultValue={initialValue?.title ?? ""}
-          required
-        />
-      </label>
-
-      <label className="block text-sm font-medium text-slate-700">
-        元コンテンツURL
+        note記事URL
         <input
           className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
           name="source_url"
           type="url"
           placeholder="https://note.com/..."
-          defaultValue={initialValue?.sourceUrl ?? ""}
+          value={sourceUrl}
+          onChange={(event) => {
+            setSourceUrl(event.target.value);
+            if (!initialValue) setIsSourceLoaded(false);
+          }}
+          required={!initialValue}
         />
       </label>
 
-      <label className="block text-sm font-medium text-slate-700">
-        元コンテンツ本文
-        <textarea
-          className="mt-2 min-h-48 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
-          name="source_content"
-          placeholder="noteの記事本文などを入力"
-          defaultValue={initialValue?.sourceContent ?? ""}
-        />
-      </label>
+      {!initialValue && !isSourceLoaded ? (
+        <div>
+          <button
+            className="rounded-lg bg-blue-700 px-5 py-2.5 font-semibold text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            disabled={!sourceUrl || isLoadingSource}
+            onClick={importSource}
+          >
+            {isLoadingSource ? "記事を読み込み中..." : "記事を読み込む"}
+          </button>
 
-      <fieldset>
+          {sourceError ? (
+            <div className="mt-4 rounded-lg bg-red-50 p-4 text-sm text-red-700">
+              <p>{sourceError}</p>
+              <button
+                className="mt-3 font-semibold underline"
+                type="button"
+                onClick={() => setIsSourceLoaded(true)}
+              >
+                手動入力へ切り替える
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {isSourceLoaded ? (
+        <>
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
+            {initialValue ? "登録済みの記事情報" : "note記事を読み込みました。内容を確認してください。"}
+          </div>
+
+          <details open={Boolean(initialValue)}>
+            <summary className="cursor-pointer text-sm font-semibold text-slate-700">
+              取得した記事情報を確認・編集
+            </summary>
+            <div className="mt-4 space-y-5">
+              <label className="block text-sm font-medium text-slate-700">
+                投稿タイトル
+                <input
+                  className="mt-2 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
+                  name="title"
+                  type="text"
+                  maxLength={200}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  required
+                />
+              </label>
+
+              <label className="block text-sm font-medium text-slate-700">
+                元コンテンツ本文
+                <textarea
+                  className="mt-2 min-h-48 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
+                  name="source_content"
+                  placeholder="noteの記事本文などを入力"
+                  value={sourceContent}
+                  onChange={(event) => setSourceContent(event.target.value)}
+                />
+              </label>
+            </div>
+          </details>
+        </>
+      ) : null}
+
+      {isSourceLoaded ? <fieldset>
         <legend className="text-sm font-semibold text-slate-900">
           投稿先と本文
         </legend>
@@ -169,9 +262,9 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
             );
           })}
         </div>
-      </fieldset>
+      </fieldset> : null}
 
-      <button
+      {isSourceLoaded ? <button
         className="rounded-lg bg-slate-900 px-5 py-2.5 font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
         type="submit"
         disabled={selectedAccountIds.size === 0}
@@ -181,7 +274,7 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
           : hasSelectedInstagram
             ? "保存して画像9枚を設定"
             : "投稿を保存"}
-      </button>
+      </button> : null}
     </form>
   );
 }
