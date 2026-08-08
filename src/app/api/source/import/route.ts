@@ -108,6 +108,13 @@ function articleBodyFromHtml(html: string) {
   return match ? htmlToText(match[2]) : "";
 }
 
+function longestContent(candidates: string[]) {
+  return candidates
+    .map((candidate) => htmlToText(candidate))
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length)[0] ?? "";
+}
+
 async function fetchNoteHtml(sourceUrl: string) {
   let currentUrl = sourceUrl;
 
@@ -173,15 +180,21 @@ export async function POST(request: NextRequest) {
     const { html, resolvedUrl } = await fetchNoteHtml(sourceUrl);
     const structured = structuredArticle(html);
     const title = structured.title || metaContent(html, "og:title");
-    const content =
-      structured.content || articleBodyFromHtml(html) || metaContent(html, "description");
+    // note may expose a short summary in JSON-LD while keeping the complete
+    // article in the page body. Compare every available source so the summary
+    // cannot hide a longer article body.
+    const content = longestContent([
+      structured.content,
+      articleBodyFromHtml(html),
+      metaContent(html, "description"),
+    ]);
 
     if (!title) {
       return NextResponse.json({ error: "article_not_found" }, { status: 422 });
     }
 
     return NextResponse.json({
-      content: htmlToText(content),
+      content,
       resolvedUrl,
       title,
     });
