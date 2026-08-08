@@ -11,6 +11,7 @@ export type PostListItem = {
     id: string;
     accountName: string;
     platformName: string;
+    sequenceNo: number;
     scheduledAt: string | null;
     publishedAt: string | null;
     status: string;
@@ -73,6 +74,9 @@ export function PostList({ posts }: { posts: PostListItem[] }) {
                 <div>
                   <p className="text-sm font-semibold text-slate-800">
                     {destination.platformName}・{destination.accountName}
+                    {destination.sequenceNo > 1
+                      ? `・投稿${destination.sequenceNo}`
+                      : ""}
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
                     {formatDate(

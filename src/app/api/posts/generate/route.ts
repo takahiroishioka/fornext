@@ -12,8 +12,9 @@ type GenerationRequest = {
 };
 
 type GeneratedPosts = {
-  instagram_body: string;
-  x_body: string;
+  instagram_caption: string;
+  instagram_sections: string[];
+  x_posts: string[];
 };
 
 function extractOutputText(response: unknown) {
@@ -89,8 +90,10 @@ ${sourceContent}
 要件:
 - 記事にない事実を追加しない
 - 筆者本人が自然に話す日本語にする
-- Xは要点と興味を引く導入を含め、280文字以内にする
-- Instagramは読みやすく改行し、記事への興味を促す。過剰な絵文字やハッシュタグは避ける
+- Xは切り口の異なる独立した投稿を3本作り、各280文字以内にする
+- Xの3本は単なる分割ではなく、それぞれ単独で読める内容にする
+- Instagramのキャプションは読みやすく改行し、記事への興味を促す。過剰な絵文字やハッシュタグは避ける
+- Instagramの9枚構成案は、1枚目から9枚目までの役割と掲載内容が分かる短い箇条書きにする
 - 対象外SNSの値は空文字にする`;
 
   try {
@@ -111,10 +114,25 @@ ${sourceContent}
             schema: {
               type: "object",
               properties: {
-                x_body: { type: "string" },
-                instagram_body: { type: "string" },
+                x_posts: {
+                  type: "array",
+                  items: { type: "string" },
+                  minItems: 3,
+                  maxItems: 3,
+                },
+                instagram_caption: { type: "string" },
+                instagram_sections: {
+                  type: "array",
+                  items: { type: "string" },
+                  minItems: 9,
+                  maxItems: 9,
+                },
               },
-              required: ["x_body", "instagram_body"],
+              required: [
+                "x_posts",
+                "instagram_caption",
+                "instagram_sections",
+              ],
               additionalProperties: false,
             },
           },
@@ -132,8 +150,13 @@ ${sourceContent}
     const generated = JSON.parse(outputText) as GeneratedPosts;
 
     if (
-      typeof generated.x_body !== "string" ||
-      typeof generated.instagram_body !== "string"
+      !Array.isArray(generated.x_posts) ||
+      generated.x_posts.length !== 3 ||
+      generated.x_posts.some((post) => typeof post !== "string") ||
+      typeof generated.instagram_caption !== "string" ||
+      !Array.isArray(generated.instagram_sections) ||
+      generated.instagram_sections.length !== 9 ||
+      generated.instagram_sections.some((section) => typeof section !== "string")
     ) {
       throw new Error("invalid_generation");
     }

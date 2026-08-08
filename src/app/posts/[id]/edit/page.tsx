@@ -31,8 +31,15 @@ type PlatformRow = {
 type DestinationRow = {
   id: string;
   social_account_id: string;
+  sequence_no: number;
   body: string;
   scheduled_at: string | null;
+};
+
+type SectionRow = {
+  post_destination_id: string;
+  section_order: number;
+  content: string;
 };
 
 type MediaRow = {
@@ -98,7 +105,7 @@ export default async function EditPostPage({
       .maybeSingle(),
     supabase
       .from("post_destinations")
-      .select("id, social_account_id, body, scheduled_at")
+      .select("id, social_account_id, sequence_no, body, scheduled_at")
       .eq("post_id", id),
     supabase
       .from("social_accounts")
@@ -134,17 +141,26 @@ export default async function EditPostPage({
     return account && platformSlugs.get(account.platform_id) === "instagram";
   });
   let mediaRows: MediaRow[] = [];
+  let sectionRows: SectionRow[] = [];
 
   if (instagramDestinations.length > 0) {
-    const { data } = await supabase
-      .from("post_media")
-      .select("id, post_destination_id, storage_path, display_order")
-      .in(
-        "post_destination_id",
-        instagramDestinations.map((destination) => destination.id),
-      )
-      .order("display_order");
-    mediaRows = (data ?? []) as MediaRow[];
+    const destinationIds = instagramDestinations.map(
+      (destination) => destination.id,
+    );
+    const [{ data: mediaData }, { data: sectionData }] = await Promise.all([
+      supabase
+        .from("post_media")
+        .select("id, post_destination_id, storage_path, display_order")
+        .in("post_destination_id", destinationIds)
+        .order("display_order"),
+      supabase
+        .from("post_destination_sections")
+        .select("post_destination_id, section_order, content")
+        .in("post_destination_id", destinationIds)
+        .order("section_order"),
+    ]);
+    mediaRows = (mediaData ?? []) as MediaRow[];
+    sectionRows = (sectionData ?? []) as SectionRow[];
   }
 
   const storagePaths = mediaRows
@@ -170,8 +186,12 @@ export default async function EditPostPage({
     sourceContent: post.source_content,
     destinations: destinations.map((destination) => ({
       socialAccountId: destination.social_account_id,
+      sequenceNo: destination.sequence_no,
       body: destination.body,
       scheduledAtLocal: toLocalDateTime(destination.scheduled_at),
+      sections: sectionRows
+        .filter((section) => section.post_destination_id === destination.id)
+        .map((section) => section.content),
     })),
   };
   const { error, success } = await searchParams;

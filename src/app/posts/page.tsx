@@ -20,6 +20,7 @@ type DestinationRow = {
   id: string;
   post_id: string;
   social_account_id: string;
+  sequence_no: number;
   status: string;
   scheduled_at: string | null;
   published_at: string | null;
@@ -62,7 +63,7 @@ export default async function PostsPage({ searchParams }: PostsPageProps) {
     const { data } = await supabase
       .from("post_destinations")
       .select(
-        "id, post_id, social_account_id, status, scheduled_at, published_at",
+        "id, post_id, social_account_id, sequence_no, status, scheduled_at, published_at",
       )
       .in("post_id", postIds);
     destinations = (data ?? []) as DestinationRow[];
@@ -111,6 +112,7 @@ export default async function PostsPage({ searchParams }: PostsPageProps) {
           platformName: account
             ? (platformNames.get(account.platform_id) ?? "SNS")
             : "SNS",
+          sequenceNo: destination.sequence_no,
           scheduledAt: destination.scheduled_at,
           publishedAt: destination.published_at,
           status: destination.status,

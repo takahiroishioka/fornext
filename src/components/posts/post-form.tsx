@@ -18,8 +18,10 @@ export type PostFormInitialValue = {
   sourceContent: string;
   destinations: Array<{
     socialAccountId: string;
+    sequenceNo: number;
     body: string;
     scheduledAtLocal: string;
+    sections: string[];
   }>;
 };
 
@@ -27,6 +29,10 @@ type PostFormProps = {
   accounts: PostAccountOption[];
   initialValue?: PostFormInitialValue;
 };
+
+function destinationKey(accountId: string, sequenceNo: number) {
+  return `${accountId}:${sequenceNo}`;
+}
 
 export function PostForm({ accounts, initialValue }: PostFormProps) {
   const initialAccountIds = initialValue?.destinations.map(
@@ -47,9 +53,21 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
   const [bodyByAccountId, setBodyByAccountId] = useState<Record<string, string>>(
     Object.fromEntries(
       initialValue?.destinations.map((destination) => [
-        destination.socialAccountId,
+        destinationKey(destination.socialAccountId, destination.sequenceNo),
         destination.body,
       ]) ?? [],
+    ),
+  );
+  const [sectionsByAccountId, setSectionsByAccountId] = useState<
+    Record<string, string[]>
+  >(
+    Object.fromEntries(
+      initialValue?.destinations
+        .filter((destination) => destination.sections.length > 0)
+        .map((destination) => [
+          destination.socialAccountId,
+          destination.sections,
+        ]) ?? [],
     ),
   );
   const [isGenerating, setIsGenerating] = useState(false);
@@ -129,7 +147,11 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
         }),
       });
       const result = (await response.json()) as {
-        bodies?: { instagram_body: string; x_body: string };
+        bodies?: {
+          instagram_caption: string;
+          instagram_sections: string[];
+          x_posts: string[];
+        };
         error?: string;
       };
 
@@ -146,9 +168,23 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
         const next = { ...current };
         for (const account of selectedAccounts) {
           const platform = account.platformName.toLowerCase();
-          if (platform === "x") next[account.id] = result.bodies?.x_body ?? "";
+          if (platform === "x") {
+            result.bodies?.x_posts.forEach((post, index) => {
+              next[destinationKey(account.id, index + 1)] = post;
+            });
+          }
           if (platform === "instagram") {
-            next[account.id] = result.bodies?.instagram_body ?? "";
+            next[destinationKey(account.id, 1)] =
+              result.bodies?.instagram_caption ?? "";
+          }
+        }
+        return next;
+      });
+      setSectionsByAccountId((current) => {
+        const next = { ...current };
+        for (const account of selectedAccounts) {
+          if (account.platformName.toLowerCase() === "instagram") {
+            next[account.id] = result.bodies?.instagram_sections ?? [];
           }
         }
         return next;
@@ -277,9 +313,10 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
         <div className="mt-4 space-y-4">
           {accounts.map((account) => {
             const isSelected = selectedAccountIds.has(account.id);
-            const initialDestination = initialValue?.destinations.find(
-              (destination) => destination.socialAccountId === account.id,
-            );
+            const platform = account.platformName.toLowerCase();
+            const destinationCount = platform === "x" ? 3 : 1;
+            const sections = sectionsByAccountId[account.id] ??
+              Array.from({ length: 9 }, () => "");
 
             return (
               <div
@@ -311,29 +348,82 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
 
                 {isSelected ? (
                   <div className="mt-4 grid gap-4">
-                    <label className="block text-sm font-medium text-slate-700">
-                      投稿本文
-                      <textarea
-                        className="mt-2 min-h-32 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
-                        name={`body_${account.id}`}
-                        value={bodyByAccountId[account.id] ?? ""}
-                        onChange={(event) =>
-                          setBodyByAccountId((current) => ({
-                            ...current,
-                            [account.id]: event.target.value,
-                          }))
-                        }
-                      />
-                    </label>
-                    <label className="block text-sm font-medium text-slate-700">
-                      投稿予定日時
-                      <input
-                        className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600 sm:max-w-sm"
-                        name={`scheduled_at_${account.id}`}
-                        type="datetime-local"
-                        defaultValue={initialDestination?.scheduledAtLocal ?? ""}
-                      />
-                    </label>
+                    {Array.from({ length: destinationCount }, (_, index) => {
+                      const sequenceNo = index + 1;
+                      const key = destinationKey(account.id, sequenceNo);
+                      const initialDestination = initialValue?.destinations.find(
+                        (destination) =>
+                          destination.socialAccountId === account.id &&
+                          destination.sequenceNo === sequenceNo,
+                      );
+
+                      return (
+                        <div className="rounded-lg border border-slate-200 bg-white p-4" key={key}>
+                          <p className="font-semibold text-slate-800">
+                            {platform === "x"
+                              ? `X投稿 ${sequenceNo}`
+                              : "Instagramキャプション"}
+                          </p>
+                          <label className="mt-3 block text-sm font-medium text-slate-700">
+                            投稿本文
+                            <textarea
+                              className="mt-2 min-h-32 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
+                              name={`body_${account.id}_${sequenceNo}`}
+                              value={bodyByAccountId[key] ?? ""}
+                              onChange={(event) =>
+                                setBodyByAccountId((current) => ({
+                                  ...current,
+                                  [key]: event.target.value,
+                                }))
+                              }
+                            />
+                          </label>
+                          <label className="mt-3 block text-sm font-medium text-slate-700">
+                            投稿予定日時
+                            <input
+                              className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600 sm:max-w-sm"
+                              name={`scheduled_at_${account.id}_${sequenceNo}`}
+                              type="datetime-local"
+                              defaultValue={initialDestination?.scheduledAtLocal ?? ""}
+                            />
+                          </label>
+                        </div>
+                      );
+                    })}
+                    {platform === "instagram" ? (
+                      <div className="rounded-lg border border-violet-200 bg-violet-50 p-4">
+                        <p className="font-semibold text-violet-950">
+                          画像9枚の構成案
+                        </p>
+                        <ol className="mt-3 space-y-3">
+                          {Array.from({ length: 9 }, (_, index) => (
+                            <li className="flex items-start gap-3" key={index}>
+                              <span className="mt-2 font-semibold text-violet-800">
+                                {index + 1}.
+                              </span>
+                              <textarea
+                                className="min-h-20 w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-violet-500"
+                                name={`section_${account.id}_${index + 1}`}
+                                value={sections[index] ?? ""}
+                                onChange={(event) =>
+                                  setSectionsByAccountId((current) => {
+                                    const nextSections = [
+                                      ...(current[account.id] ??
+                                        Array.from({ length: 9 }, () => "")),
+                                    ];
+                                    nextSections[index] = event.target.value;
+                                    return {
+                                      ...current,
+                                      [account.id]: nextSections,
+                                    };
+                                  })
+                                }
+                              />
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+                    ) : null}
                     {!initialValue &&
                     account.platformName.toLowerCase() === "instagram" ? (
                       <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-700">

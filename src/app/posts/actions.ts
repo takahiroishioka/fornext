@@ -41,6 +41,10 @@ function localDateTimeToIso(value: string, timezoneOffset: number) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+function destinationCount(platformSlug: string) {
+  return platformSlug === "x" ? 3 : 1;
+}
+
 export async function createPost(formData: FormData) {
   const supabase = await createClient();
   const {
@@ -72,7 +76,7 @@ export async function createPost(formData: FormData) {
 
   const { data: ownedAccounts, error: accountError } = await supabase
     .from("social_accounts")
-    .select("id")
+    .select("id, platform_id")
     .eq("user_id", user.id)
     .eq("is_active", true)
     .in("id", socialAccountIds);
@@ -80,6 +84,25 @@ export async function createPost(formData: FormData) {
   if (accountError || ownedAccounts?.length !== socialAccountIds.length) {
     redirect("/posts/new?error=invalid_accounts");
   }
+
+  const platformIds = [
+    ...new Set((ownedAccounts ?? []).map((account) => account.platform_id)),
+  ];
+  const { data: platformRows, error: platformError } = await supabase
+    .from("social_platforms")
+    .select("id, slug")
+    .in("id", platformIds);
+
+  if (platformError || platformRows?.length !== platformIds.length) {
+    redirect("/posts/new?error=invalid_accounts");
+  }
+
+  const platformById = new Map(
+    (platformRows ?? []).map((platform) => [platform.id, platform.slug]),
+  );
+  const accountById = new Map(
+    (ownedAccounts ?? []).map((account) => [account.id, account]),
+  );
 
   const { data: post, error: postError } = await supabase
     .from("posts")
@@ -96,24 +119,37 @@ export async function createPost(formData: FormData) {
     redirect("/posts/new?error=create_failed");
   }
 
-  const destinations = socialAccountIds.map((accountId) => {
-    const scheduledValue = String(
-      formData.get(`scheduled_at_${accountId}`) ?? "",
-    );
-    const scheduledAt = localDateTimeToIso(scheduledValue, timezoneOffset);
+  const destinations = socialAccountIds.flatMap((accountId) => {
+    const account = accountById.get(accountId);
+    const platformSlug = account ? platformById.get(account.platform_id) ?? "" : "";
 
-    return {
-      post_id: post.id,
-      social_account_id: accountId,
-      body: String(formData.get(`body_${accountId}`) ?? "").trim(),
-      scheduled_at: scheduledAt,
-      status: scheduledAt ? "scheduled" : "draft",
-    };
+    return Array.from(
+      { length: destinationCount(platformSlug) },
+      (_, index) => {
+        const sequenceNo = index + 1;
+        const scheduledAt = localDateTimeToIso(
+          String(formData.get(`scheduled_at_${accountId}_${sequenceNo}`) ?? ""),
+          timezoneOffset,
+        );
+
+        return {
+          post_id: post.id,
+          social_account_id: accountId,
+          sequence_no: sequenceNo,
+          body: String(
+            formData.get(`body_${accountId}_${sequenceNo}`) ?? "",
+          ).trim(),
+          scheduled_at: scheduledAt,
+          status: scheduledAt ? "scheduled" : "draft",
+        };
+      },
+    );
   });
 
-  const { error: destinationError } = await supabase
+  const { data: createdDestinations, error: destinationError } = await supabase
     .from("post_destinations")
-    .insert(destinations);
+    .insert(destinations)
+    .select("id, social_account_id, sequence_no");
 
   if (destinationError) {
     await supabase
@@ -122,6 +158,29 @@ export async function createPost(formData: FormData) {
       .eq("id", post.id)
       .eq("user_id", user.id);
     redirect("/posts/new?error=create_failed");
+  }
+
+  const instagramSections = (createdDestinations ?? []).flatMap((destination) => {
+    const account = accountById.get(destination.social_account_id);
+    if (!account || platformById.get(account.platform_id) !== "instagram") return [];
+
+    return Array.from({ length: 9 }, (_, index) => ({
+      post_destination_id: destination.id,
+      section_order: index + 1,
+      content: String(
+        formData.get(`section_${destination.social_account_id}_${index + 1}`) ?? "",
+      ).trim(),
+    }));
+  });
+
+  if (instagramSections.length > 0) {
+    const { error: sectionError } = await supabase
+      .from("post_destination_sections")
+      .insert(instagramSections);
+    if (sectionError) {
+      await supabase.from("posts").delete().eq("id", post.id).eq("user_id", user.id);
+      redirect("/posts/new?error=create_failed");
+    }
   }
 
   revalidatePath("/posts");
@@ -170,12 +229,12 @@ export async function updatePost(formData: FormData) {
         .maybeSingle(),
       supabase
         .from("social_accounts")
-        .select("id")
+        .select("id, platform_id")
         .eq("user_id", user.id)
         .in("id", socialAccountIds),
       supabase
         .from("post_destinations")
-        .select("id, social_account_id, status")
+        .select("id, social_account_id, sequence_no, status")
         .eq("post_id", postId),
     ]);
 
@@ -186,6 +245,20 @@ export async function updatePost(formData: FormData) {
   if (ownedAccounts?.length !== socialAccountIds.length) {
     redirect(`${errorPath}?error=invalid_accounts`);
   }
+
+  const platformIds = [
+    ...new Set((ownedAccounts ?? []).map((account) => account.platform_id)),
+  ];
+  const { data: platformRows } = await supabase
+    .from("social_platforms")
+    .select("id, slug")
+    .in("id", platformIds);
+  const platformById = new Map(
+    (platformRows ?? []).map((platform) => [platform.id, platform.slug]),
+  );
+  const accountById = new Map(
+    (ownedAccounts ?? []).map((account) => [account.id, account]),
+  );
 
   const existingDestinations = existingRows ?? [];
   const protectedDestinationRemoved = existingDestinations.some(
@@ -214,43 +287,86 @@ export async function updatePost(formData: FormData) {
 
   const existingByAccountId = new Map(
     existingDestinations.map((destination) => [
-      destination.social_account_id,
+      `${destination.social_account_id}:${destination.sequence_no}`,
       destination,
     ]),
   );
-  const destinations = socialAccountIds.map((accountId) => {
-    const scheduledValue = String(
-      formData.get(`scheduled_at_${accountId}`) ?? "",
-    );
-    const scheduledAt = localDateTimeToIso(scheduledValue, timezoneOffset);
-    const existingStatus = existingByAccountId.get(accountId)?.status;
-    const preservedStatus = ["publishing", "published", "failed"].includes(
-      existingStatus ?? "",
-    )
-      ? existingStatus
-      : null;
+  const destinations = socialAccountIds.flatMap((accountId) => {
+    const account = accountById.get(accountId);
+    const platformSlug = account ? platformById.get(account.platform_id) ?? "" : "";
 
-    return {
-      post_id: postId,
-      social_account_id: accountId,
-      body: String(formData.get(`body_${accountId}`) ?? "").trim(),
-      scheduled_at: scheduledAt,
-      status: preservedStatus ?? (scheduledAt ? "scheduled" : "draft"),
-    };
+    return Array.from(
+      { length: destinationCount(platformSlug) },
+      (_, index) => {
+        const sequenceNo = index + 1;
+        const scheduledAt = localDateTimeToIso(
+          String(formData.get(`scheduled_at_${accountId}_${sequenceNo}`) ?? ""),
+          timezoneOffset,
+        );
+        const existingStatus = existingByAccountId.get(
+          `${accountId}:${sequenceNo}`,
+        )?.status;
+        const preservedStatus = ["publishing", "published", "failed"].includes(
+          existingStatus ?? "",
+        )
+          ? existingStatus
+          : null;
+
+        return {
+          post_id: postId,
+          social_account_id: accountId,
+          sequence_no: sequenceNo,
+          body: String(
+            formData.get(`body_${accountId}_${sequenceNo}`) ?? "",
+          ).trim(),
+          scheduled_at: scheduledAt,
+          status: preservedStatus ?? (scheduledAt ? "scheduled" : "draft"),
+        };
+      },
+    );
   });
 
-  const { error: destinationError } = await supabase
+  const { data: savedDestinations, error: destinationError } = await supabase
     .from("post_destinations")
-    .upsert(destinations, { onConflict: "post_id,social_account_id" });
+    .upsert(destinations, {
+      onConflict: "post_id,social_account_id,sequence_no",
+    })
+    .select("id, social_account_id, sequence_no");
 
   if (destinationError) {
     redirect(`${errorPath}?error=update_failed`);
   }
 
+  const instagramSections = (savedDestinations ?? []).flatMap((destination) => {
+    const account = accountById.get(destination.social_account_id);
+    if (!account || platformById.get(account.platform_id) !== "instagram") return [];
+
+    return Array.from({ length: 9 }, (_, index) => ({
+      post_destination_id: destination.id,
+      section_order: index + 1,
+      content: String(
+        formData.get(`section_${destination.social_account_id}_${index + 1}`) ?? "",
+      ).trim(),
+    }));
+  });
+
+  if (instagramSections.length > 0) {
+    const { error: sectionError } = await supabase
+      .from("post_destination_sections")
+      .upsert(instagramSections, {
+        onConflict: "post_destination_id,section_order",
+      });
+    if (sectionError) redirect(`${errorPath}?error=update_failed`);
+  }
+
   const destinationIdsToDelete = existingDestinations
     .filter(
       (destination) =>
-        !socialAccountIds.includes(destination.social_account_id),
+        !destinations.some(
+          (saved) =>
+            saved.social_account_id === destination.social_account_id &&
+            saved.sequence_no === destination.sequence_no,
+        ),
     )
     .map((destination) => destination.id);
 
