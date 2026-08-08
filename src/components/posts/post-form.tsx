@@ -44,6 +44,16 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
   const [isSourceLoaded, setIsSourceLoaded] = useState(Boolean(initialValue));
   const [isLoadingSource, setIsLoadingSource] = useState(false);
   const [sourceError, setSourceError] = useState("");
+  const [bodyByAccountId, setBodyByAccountId] = useState<Record<string, string>>(
+    Object.fromEntries(
+      initialValue?.destinations.map((destination) => [
+        destination.socialAccountId,
+        destination.body,
+      ]) ?? [],
+    ),
+  );
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generationError, setGenerationError] = useState("");
   const formAction = initialValue ? updatePost : createPost;
   const hasSelectedInstagram = accounts.some(
     (account) =>
@@ -97,6 +107,56 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
       setSourceError("記事を読み込めませんでした。通信状態を確認してください。");
     } finally {
       setIsLoadingSource(false);
+    }
+  }
+
+  async function generatePosts() {
+    setGenerationError("");
+    setIsGenerating(true);
+
+    const selectedAccounts = accounts.filter((account) =>
+      selectedAccountIds.has(account.id),
+    );
+
+    try {
+      const response = await fetch("/api/posts/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title,
+          sourceContent,
+          platforms: selectedAccounts.map((account) => account.platformName),
+        }),
+      });
+      const result = (await response.json()) as {
+        bodies?: { instagram_body: string; x_body: string };
+        error?: string;
+      };
+
+      if (!response.ok || !result.bodies) {
+        setGenerationError(
+          result.error === "api_key_missing"
+            ? "OpenAI APIキーが設定されていません。"
+            : "投稿文を生成できませんでした。もう一度お試しください。",
+        );
+        return;
+      }
+
+      setBodyByAccountId((current) => {
+        const next = { ...current };
+        for (const account of selectedAccounts) {
+          const platform = account.platformName.toLowerCase();
+          if (platform === "x") next[account.id] = result.bodies?.x_body ?? "";
+          if (platform === "instagram") {
+            next[account.id] = result.bodies?.instagram_body ?? "";
+          }
+        }
+        return next;
+      });
+    } catch {
+      setGenerationError("投稿文を生成できませんでした。通信状態を確認してください。");
+    } finally {
+      setIsGenerating(false);
     }
   }
 
@@ -196,6 +256,24 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
           投稿するSNSアカウントを選び、アカウントごとに本文と予定日時を設定してください。
         </p>
 
+        <div className="mt-4">
+          <button
+            className="rounded-lg bg-violet-700 px-5 py-2.5 font-semibold text-white hover:bg-violet-600 disabled:cursor-not-allowed disabled:opacity-50"
+            type="button"
+            disabled={
+              selectedAccountIds.size === 0 ||
+              !sourceContent.trim() ||
+              isGenerating
+            }
+            onClick={generatePosts}
+          >
+            {isGenerating ? "AIで投稿文を生成中..." : "AIで投稿文を生成"}
+          </button>
+          {generationError ? (
+            <p className="mt-2 text-sm text-red-700">{generationError}</p>
+          ) : null}
+        </div>
+
         <div className="mt-4 space-y-4">
           {accounts.map((account) => {
             const isSelected = selectedAccountIds.has(account.id);
@@ -238,7 +316,13 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
                       <textarea
                         className="mt-2 min-h-32 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
                         name={`body_${account.id}`}
-                        defaultValue={initialDestination?.body ?? ""}
+                        value={bodyByAccountId[account.id] ?? ""}
+                        onChange={(event) =>
+                          setBodyByAccountId((current) => ({
+                            ...current,
+                            [account.id]: event.target.value,
+                          }))
+                        }
                       />
                     </label>
                     <label className="block text-sm font-medium text-slate-700">
