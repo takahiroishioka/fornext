@@ -127,3 +127,146 @@ export async function createPost(formData: FormData) {
   revalidatePath("/posts");
   redirect("/posts?success=created");
 }
+
+export async function updatePost(formData: FormData) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const postId = String(formData.get("post_id") ?? "").trim();
+  const title = String(formData.get("title") ?? "").trim();
+  const sourceContent = String(formData.get("source_content") ?? "").trim();
+  const rawSourceUrl = String(formData.get("source_url") ?? "").trim();
+  const sourceUrl = normalizeSourceUrl(formData.get("source_url"));
+  const socialAccountIds = [
+    ...new Set(formData.getAll("social_account_ids").map(String)),
+  ];
+  const timezoneOffset = Number(formData.get("timezone_offset"));
+  const errorPath = `/posts/${postId}/edit`;
+
+  if (
+    !postId ||
+    !title ||
+    title.length > 200 ||
+    (rawSourceUrl && !sourceUrl) ||
+    socialAccountIds.length === 0 ||
+    !Number.isFinite(timezoneOffset)
+  ) {
+    redirect(`${errorPath}?error=invalid_input`);
+  }
+
+  const [{ data: ownedPost }, { data: ownedAccounts }, { data: existingRows }] =
+    await Promise.all([
+      supabase
+        .from("posts")
+        .select("id")
+        .eq("id", postId)
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase
+        .from("social_accounts")
+        .select("id")
+        .eq("user_id", user.id)
+        .in("id", socialAccountIds),
+      supabase
+        .from("post_destinations")
+        .select("id, social_account_id, status")
+        .eq("post_id", postId),
+    ]);
+
+  if (!ownedPost) {
+    redirect("/posts");
+  }
+
+  if (ownedAccounts?.length !== socialAccountIds.length) {
+    redirect(`${errorPath}?error=invalid_accounts`);
+  }
+
+  const existingDestinations = existingRows ?? [];
+  const protectedDestinationRemoved = existingDestinations.some(
+    (destination) =>
+      ["publishing", "published"].includes(destination.status) &&
+      !socialAccountIds.includes(destination.social_account_id),
+  );
+
+  if (protectedDestinationRemoved) {
+    redirect(`${errorPath}?error=published_destination`);
+  }
+
+  const { error: postError } = await supabase
+    .from("posts")
+    .update({
+      title,
+      source_url: sourceUrl,
+      source_content: sourceContent,
+    })
+    .eq("id", postId)
+    .eq("user_id", user.id);
+
+  if (postError) {
+    redirect(`${errorPath}?error=update_failed`);
+  }
+
+  const existingByAccountId = new Map(
+    existingDestinations.map((destination) => [
+      destination.social_account_id,
+      destination,
+    ]),
+  );
+  const destinations = socialAccountIds.map((accountId) => {
+    const scheduledValue = String(
+      formData.get(`scheduled_at_${accountId}`) ?? "",
+    );
+    const scheduledAt = localDateTimeToIso(scheduledValue, timezoneOffset);
+    const existingStatus = existingByAccountId.get(accountId)?.status;
+    const preservedStatus = ["publishing", "published", "failed"].includes(
+      existingStatus ?? "",
+    )
+      ? existingStatus
+      : null;
+
+    return {
+      post_id: postId,
+      social_account_id: accountId,
+      body: String(formData.get(`body_${accountId}`) ?? "").trim(),
+      scheduled_at: scheduledAt,
+      status: preservedStatus ?? (scheduledAt ? "scheduled" : "draft"),
+    };
+  });
+
+  const { error: destinationError } = await supabase
+    .from("post_destinations")
+    .upsert(destinations, { onConflict: "post_id,social_account_id" });
+
+  if (destinationError) {
+    redirect(`${errorPath}?error=update_failed`);
+  }
+
+  const destinationIdsToDelete = existingDestinations
+    .filter(
+      (destination) =>
+        !socialAccountIds.includes(destination.social_account_id),
+    )
+    .map((destination) => destination.id);
+
+  if (destinationIdsToDelete.length > 0) {
+    const { error: deleteError } = await supabase
+      .from("post_destinations")
+      .delete()
+      .in("id", destinationIdsToDelete)
+      .eq("post_id", postId);
+
+    if (deleteError) {
+      redirect(`${errorPath}?error=update_failed`);
+    }
+  }
+
+  revalidatePath("/posts");
+  revalidatePath(errorPath);
+  redirect("/posts?success=updated");
+}

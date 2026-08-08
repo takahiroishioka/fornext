@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { createPost } from "@/app/posts/actions";
+import { createPost, updatePost } from "@/app/posts/actions";
 
 export type PostAccountOption = {
   id: string;
@@ -11,11 +11,32 @@ export type PostAccountOption = {
   platformName: string;
 };
 
-export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
+export type PostFormInitialValue = {
+  id: string;
+  title: string;
+  sourceUrl: string | null;
+  sourceContent: string;
+  destinations: Array<{
+    socialAccountId: string;
+    body: string;
+    scheduledAtLocal: string;
+  }>;
+};
+
+type PostFormProps = {
+  accounts: PostAccountOption[];
+  initialValue?: PostFormInitialValue;
+};
+
+export function PostForm({ accounts, initialValue }: PostFormProps) {
+  const initialAccountIds = initialValue?.destinations.map(
+    (destination) => destination.socialAccountId,
+  );
   const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(
-    new Set(),
+    new Set(initialAccountIds ?? []),
   );
   const [timezoneOffset] = useState(() => new Date().getTimezoneOffset());
+  const formAction = initialValue ? updatePost : createPost;
 
   function toggleAccount(accountId: string) {
     setSelectedAccountIds((current) => {
@@ -30,8 +51,11 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
   }
 
   return (
-    <form action={createPost} className="space-y-6">
+    <form action={formAction} className="space-y-6">
       <input name="timezone_offset" type="hidden" value={timezoneOffset} />
+      {initialValue ? (
+        <input name="post_id" type="hidden" value={initialValue.id} />
+      ) : null}
 
       <label className="block text-sm font-medium text-slate-700">
         投稿タイトル
@@ -40,6 +64,7 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
           name="title"
           type="text"
           maxLength={200}
+          defaultValue={initialValue?.title ?? ""}
           required
         />
       </label>
@@ -51,6 +76,7 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
           name="source_url"
           type="url"
           placeholder="https://note.com/..."
+          defaultValue={initialValue?.sourceUrl ?? ""}
         />
       </label>
 
@@ -60,6 +86,7 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
           className="mt-2 min-h-48 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
           name="source_content"
           placeholder="noteの記事本文などを入力"
+          defaultValue={initialValue?.sourceContent ?? ""}
         />
       </label>
 
@@ -74,6 +101,10 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
         <div className="mt-4 space-y-4">
           {accounts.map((account) => {
             const isSelected = selectedAccountIds.has(account.id);
+            const initialDestination = initialValue?.destinations.find(
+              (destination) => destination.socialAccountId === account.id,
+            );
+
             return (
               <div
                 className={`rounded-xl border p-4 ${
@@ -109,6 +140,7 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
                       <textarea
                         className="mt-2 min-h-32 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600"
                         name={`body_${account.id}`}
+                        defaultValue={initialDestination?.body ?? ""}
                       />
                     </label>
                     <label className="block text-sm font-medium text-slate-700">
@@ -117,6 +149,7 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
                         className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-slate-900 outline-none focus:border-slate-600 sm:max-w-sm"
                         name={`scheduled_at_${account.id}`}
                         type="datetime-local"
+                        defaultValue={initialDestination?.scheduledAtLocal ?? ""}
                       />
                     </label>
                   </div>
@@ -132,7 +165,7 @@ export function PostForm({ accounts }: { accounts: PostAccountOption[] }) {
         type="submit"
         disabled={selectedAccountIds.size === 0}
       >
-        投稿を保存
+        {initialValue ? "変更を保存" : "投稿を保存"}
       </button>
     </form>
   );

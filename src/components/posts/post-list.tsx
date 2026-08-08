@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { StatusBadge } from "@/components/posts/status-badge";
 
 export type PostListItem = {
@@ -40,8 +42,9 @@ export function PostList({ posts }: { posts: PostListItem[] }) {
     <ul className="space-y-4">
       {posts.map((post) => (
         <li className="rounded-xl border border-slate-200 p-5" key={post.id}>
-          <div>
-            <h2 className="font-semibold text-slate-900">{post.title}</h2>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <h2 className="font-semibold text-slate-900">{post.title}</h2>
             {post.sourceUrl ? (
               <a
                 className="mt-1 block truncate text-sm text-blue-700 hover:underline"
@@ -52,6 +55,13 @@ export function PostList({ posts }: { posts: PostListItem[] }) {
                 {post.sourceUrl}
               </a>
             ) : null}
+            </div>
+            <Link
+              className="shrink-0 text-sm font-semibold text-blue-700 hover:underline"
+              href={`/posts/${post.id}/edit`}
+            >
+              編集
+            </Link>
           </div>
 
           <ul className="mt-4 divide-y divide-slate-100">

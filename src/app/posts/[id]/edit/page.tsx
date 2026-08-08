@@ -1,0 +1,160 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+
+import {
+  PostForm,
+  type PostAccountOption,
+  type PostFormInitialValue,
+} from "@/components/posts/post-form";
+import { createClient } from "@/lib/supabase/server";
+
+type EditPostPageProps = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ error?: string }>;
+};
+
+type AccountRow = {
+  id: string;
+  platform_id: string;
+  account_name: string;
+  account_handle: string | null;
+};
+
+type PlatformRow = {
+  id: string;
+  name: string;
+};
+
+type DestinationRow = {
+  social_account_id: string;
+  body: string;
+  scheduled_at: string | null;
+};
+
+const errorMessages: Record<string, string> = {
+  invalid_input: "入力内容と投稿先を確認してください。",
+  invalid_accounts: "選択したSNSアカウントを確認してください。",
+  published_destination:
+    "公開済みまたは公開処理中の投稿先は解除できません。",
+  update_failed: "投稿を更新できませんでした。",
+};
+
+function toLocalDateTime(value: string | null) {
+  if (!value) {
+    return "";
+  }
+
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+    timeZone: "Asia/Tokyo",
+  }).formatToParts(new Date(value));
+  const values = new Map(parts.map((part) => [part.type, part.value]));
+
+  return `${values.get("year")}-${values.get("month")}-${values.get("day")}T${values.get("hour")}:${values.get("minute")}`;
+}
+
+export default async function EditPostPage({
+  params,
+  searchParams,
+}: EditPostPageProps) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { id } = await params;
+  const [
+    { data: post },
+    { data: destinationRows },
+    { data: accountRows },
+    { data: platformRows },
+  ] = await Promise.all([
+    supabase
+      .from("posts")
+      .select("id, title, source_url, source_content")
+      .eq("id", id)
+      .eq("user_id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("post_destinations")
+      .select("social_account_id, body, scheduled_at")
+      .eq("post_id", id),
+    supabase
+      .from("social_accounts")
+      .select("id, platform_id, account_name, account_handle")
+      .eq("user_id", user.id)
+      .order("created_at"),
+    supabase
+      .from("social_platforms")
+      .select("id, name")
+      .eq("is_active", true),
+  ]);
+
+  if (!post) {
+    notFound();
+  }
+
+  const platforms = (platformRows ?? []) as PlatformRow[];
+  const platformNames = new Map(platforms.map((row) => [row.id, row.name]));
+  const accounts: PostAccountOption[] = ((accountRows ?? []) as AccountRow[]).map(
+    (account) => ({
+      id: account.id,
+      accountName: account.account_name,
+      accountHandle: account.account_handle,
+      platformName: platformNames.get(account.platform_id) ?? "SNS",
+    }),
+  );
+  const destinations = (destinationRows ?? []) as DestinationRow[];
+  const initialValue: PostFormInitialValue = {
+    id: post.id,
+    title: post.title,
+    sourceUrl: post.source_url,
+    sourceContent: post.source_content,
+    destinations: destinations.map((destination) => ({
+      socialAccountId: destination.social_account_id,
+      body: destination.body,
+      scheduledAtLocal: toLocalDateTime(destination.scheduled_at),
+    })),
+  };
+  const { error } = await searchParams;
+
+  return (
+    <main className="min-h-screen bg-slate-100 px-4 py-8">
+      <div className="mx-auto max-w-4xl">
+        <header className="flex items-center justify-between rounded-2xl bg-white p-6 shadow-sm">
+          <div>
+            <p className="text-sm font-semibold tracking-widest text-slate-500">
+              ForNEXT
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-slate-900">投稿を編集</h1>
+          </div>
+          <Link
+            className="text-sm font-semibold text-slate-700 hover:text-slate-950"
+            href="/posts"
+          >
+            一覧へ戻る
+          </Link>
+        </header>
+
+        {error ? (
+          <div className="mt-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+            {errorMessages[error] ?? "投稿を更新できませんでした。"}
+          </div>
+        ) : null}
+
+        <section className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
+          <PostForm accounts={accounts} initialValue={initialValue} />
+        </section>
+      </div>
+    </main>
+  );
+}
