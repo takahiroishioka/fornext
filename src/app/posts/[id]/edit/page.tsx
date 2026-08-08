@@ -7,6 +7,7 @@ import {
   type PostFormInitialValue,
 } from "@/components/posts/post-form";
 import { DeletePostButton } from "@/components/posts/delete-post-button";
+import { InstagramMediaManager } from "@/components/posts/instagram-media-manager";
 import { createClient } from "@/lib/supabase/server";
 
 type EditPostPageProps = {
@@ -24,12 +25,21 @@ type AccountRow = {
 type PlatformRow = {
   id: string;
   name: string;
+  slug: string;
 };
 
 type DestinationRow = {
+  id: string;
   social_account_id: string;
   body: string;
   scheduled_at: string | null;
+};
+
+type MediaRow = {
+  id: string;
+  post_destination_id: string;
+  storage_path: string | null;
+  display_order: number;
 };
 
 const errorMessages: Record<string, string> = {
@@ -88,7 +98,7 @@ export default async function EditPostPage({
       .maybeSingle(),
     supabase
       .from("post_destinations")
-      .select("social_account_id, body, scheduled_at")
+      .select("id, social_account_id, body, scheduled_at")
       .eq("post_id", id),
     supabase
       .from("social_accounts")
@@ -97,7 +107,7 @@ export default async function EditPostPage({
       .order("created_at"),
     supabase
       .from("social_platforms")
-      .select("id, name")
+      .select("id, name, slug")
       .eq("is_active", true),
   ]);
 
@@ -107,7 +117,10 @@ export default async function EditPostPage({
 
   const platforms = (platformRows ?? []) as PlatformRow[];
   const platformNames = new Map(platforms.map((row) => [row.id, row.name]));
-  const accounts: PostAccountOption[] = ((accountRows ?? []) as AccountRow[]).map(
+  const platformSlugs = new Map(platforms.map((row) => [row.id, row.slug]));
+  const accountData = (accountRows ?? []) as AccountRow[];
+  const accountById = new Map(accountData.map((account) => [account.id, account]));
+  const accounts: PostAccountOption[] = accountData.map(
     (account) => ({
       id: account.id,
       accountName: account.account_name,
@@ -116,6 +129,40 @@ export default async function EditPostPage({
     }),
   );
   const destinations = (destinationRows ?? []) as DestinationRow[];
+  const instagramDestinations = destinations.filter((destination) => {
+    const account = accountById.get(destination.social_account_id);
+    return account && platformSlugs.get(account.platform_id) === "instagram";
+  });
+  let mediaRows: MediaRow[] = [];
+
+  if (instagramDestinations.length > 0) {
+    const { data } = await supabase
+      .from("post_media")
+      .select("id, post_destination_id, storage_path, display_order")
+      .in(
+        "post_destination_id",
+        instagramDestinations.map((destination) => destination.id),
+      )
+      .order("display_order");
+    mediaRows = (data ?? []) as MediaRow[];
+  }
+
+  const storagePaths = mediaRows
+    .map((media) => media.storage_path)
+    .filter((path): path is string => Boolean(path));
+  const signedUrls = new Map<string, string>();
+
+  if (storagePaths.length > 0) {
+    const { data } = await supabase.storage
+      .from("post-media")
+      .createSignedUrls(storagePaths, 3600);
+
+    data?.forEach((item) => {
+      if (item.path && item.signedUrl) {
+        signedUrls.set(item.path, item.signedUrl);
+      }
+    });
+  }
   const initialValue: PostFormInitialValue = {
     id: post.id,
     title: post.title,
@@ -156,6 +203,31 @@ export default async function EditPostPage({
         <section className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
           <PostForm accounts={accounts} initialValue={initialValue} />
         </section>
+
+        {instagramDestinations.map((destination) => {
+          const account = accountById.get(destination.social_account_id);
+          const initialMedia = mediaRows
+            .filter(
+              (media) =>
+                media.post_destination_id === destination.id &&
+                Boolean(media.storage_path),
+            )
+            .map((media) => ({
+              id: media.id,
+              displayOrder: media.display_order,
+              storagePath: media.storage_path!,
+              signedUrl: signedUrls.get(media.storage_path!) ?? "",
+            }));
+
+          return (
+            <InstagramMediaManager
+              accountLabel={`Instagram・${account?.account_name ?? "アカウント"}`}
+              destinationId={destination.id}
+              initialMedia={initialMedia}
+              key={destination.id}
+            />
+          );
+        })}
 
         <section className="mt-6 rounded-2xl border border-red-200 bg-white p-6 shadow-sm">
           <h2 className="font-semibold text-red-800">投稿企画の削除</h2>
