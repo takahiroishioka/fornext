@@ -6,6 +6,7 @@ import {
   type PostAccountOption,
   type PostFormInitialValue,
 } from "@/components/posts/post-form";
+import { DeletePostButton } from "@/components/posts/delete-post-button";
 import { createClient } from "@/lib/supabase/server";
 
 type EditPostPageProps = {
@@ -37,6 +38,7 @@ const errorMessages: Record<string, string> = {
   published_destination:
     "公開済みまたは公開処理中の投稿先は解除できません。",
   update_failed: "投稿を更新できませんでした。",
+  delete_failed: "投稿を削除できませんでした。",
 };
 
 function toLocalDateTime(value: string | null) {
@@ -153,6 +155,16 @@ export default async function EditPostPage({
 
         <section className="mt-6 rounded-2xl bg-white p-6 shadow-sm">
           <PostForm accounts={accounts} initialValue={initialValue} />
+        </section>
+
+        <section className="mt-6 rounded-2xl border border-red-200 bg-white p-6 shadow-sm">
+          <h2 className="font-semibold text-red-800">投稿企画の削除</h2>
+          <p className="mt-2 text-sm text-slate-600">
+            投稿先と、今後紐付ける画像もすべて削除されます。この操作は元に戻せません。
+          </p>
+          <div className="mt-4">
+            <DeletePostButton postId={post.id} />
+          </div>
         </section>
       </div>
     </main>

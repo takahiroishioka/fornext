@@ -148,7 +148,11 @@ export default async function PostsPage({ searchParams }: PostsPageProps) {
 
         {success ? (
           <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-            {success === "updated" ? "投稿を更新しました。" : "投稿を保存しました。"}
+            {success === "updated"
+              ? "投稿を更新しました。"
+              : success === "deleted"
+                ? "投稿を削除しました。"
+                : "投稿を保存しました。"}
           </div>
         ) : null}
 

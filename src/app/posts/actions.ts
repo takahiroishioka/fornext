@@ -270,3 +270,33 @@ export async function updatePost(formData: FormData) {
   revalidatePath(errorPath);
   redirect("/posts?success=updated");
 }
+
+export async function deletePost(formData: FormData) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const postId = String(formData.get("post_id") ?? "").trim();
+
+  if (!postId) {
+    redirect("/posts?error=delete_failed");
+  }
+
+  const { error } = await supabase
+    .from("posts")
+    .delete()
+    .eq("id", postId)
+    .eq("user_id", user.id);
+
+  if (error) {
+    redirect(`/posts/${postId}/edit?error=delete_failed`);
+  }
+
+  revalidatePath("/posts");
+  redirect("/posts?success=deleted");
+}
