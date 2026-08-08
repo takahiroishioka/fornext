@@ -34,6 +34,22 @@ function destinationKey(accountId: string, sequenceNo: number) {
   return `${accountId}:${sequenceNo}`;
 }
 
+function formatSectionList(sections: string[]) {
+  return Array.from({ length: 9 }, (_, index) =>
+    `${index + 1}枚目：${(sections[index] ?? "").replace(/\s+/g, " ").trim()}`,
+  ).join("\n");
+}
+
+function parseSectionList(value: string) {
+  const lines = value.split(/\r?\n/);
+  return Array.from({ length: 9 }, (_, index) =>
+    (lines[index] ?? "")
+      .replace(/^\s*\d+\s*枚目\s*[：:]\s*/, "")
+      .replace(/^\s*\d+\s*[.．、:：)]\s*/, "")
+      .trim(),
+  );
+}
+
 export function PostForm({ accounts, initialValue }: PostFormProps) {
   const initialAccountIds = initialValue?.destinations.map(
     (destination) => destination.socialAccountId,
@@ -72,6 +88,7 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
   );
   const [isGenerating, setIsGenerating] = useState(false);
   const [generationError, setGenerationError] = useState("");
+  const [copiedAccountId, setCopiedAccountId] = useState<string | null>(null);
   const formAction = initialValue ? updatePost : createPost;
   const hasSelectedInstagram = accounts.some(
     (account) =>
@@ -194,6 +211,14 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
     } finally {
       setIsGenerating(false);
     }
+  }
+
+  async function copySections(accountId: string) {
+    await navigator.clipboard.writeText(
+      formatSectionList(sectionsByAccountId[accountId] ?? []),
+    );
+    setCopiedAccountId(accountId);
+    window.setTimeout(() => setCopiedAccountId(null), 2000);
   }
 
   return (
@@ -392,36 +417,39 @@ export function PostForm({ accounts, initialValue }: PostFormProps) {
                     })}
                     {platform === "instagram" ? (
                       <div className="rounded-lg border border-violet-200 bg-violet-50 p-4">
-                        <p className="font-semibold text-violet-950">
-                          画像9枚の構成案
-                        </p>
-                        <ol className="mt-3 space-y-3">
-                          {Array.from({ length: 9 }, (_, index) => (
-                            <li className="flex items-start gap-3" key={index}>
-                              <span className="mt-2 font-semibold text-violet-800">
-                                {index + 1}.
-                              </span>
-                              <textarea
-                                className="min-h-20 w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-violet-500"
-                                name={`section_${account.id}_${index + 1}`}
-                                value={sections[index] ?? ""}
-                                onChange={(event) =>
-                                  setSectionsByAccountId((current) => {
-                                    const nextSections = [
-                                      ...(current[account.id] ??
-                                        Array.from({ length: 9 }, () => "")),
-                                    ];
-                                    nextSections[index] = event.target.value;
-                                    return {
-                                      ...current,
-                                      [account.id]: nextSections,
-                                    };
-                                  })
-                                }
-                              />
-                            </li>
-                          ))}
-                        </ol>
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <p className="font-semibold text-violet-950">
+                            画像9枚の構成案
+                          </p>
+                          <button
+                            className="rounded-lg border border-violet-300 bg-white px-3 py-2 text-sm font-semibold text-violet-800 hover:bg-violet-100"
+                            type="button"
+                            onClick={() => copySections(account.id)}
+                          >
+                            {copiedAccountId === account.id
+                              ? "コピーしました"
+                              : "箇条書きをコピー"}
+                          </button>
+                        </div>
+                        <textarea
+                          className="mt-3 min-h-72 w-full rounded-lg border border-violet-200 bg-white px-3 py-2 text-sm leading-7 text-slate-900 outline-none focus:border-violet-500"
+                          aria-label="Instagram画像9枚の構成案"
+                          value={formatSectionList(sections)}
+                          onChange={(event) =>
+                            setSectionsByAccountId((current) => ({
+                              ...current,
+                              [account.id]: parseSectionList(event.target.value),
+                            }))
+                          }
+                        />
+                        {sections.map((section, index) => (
+                          <input
+                            name={`section_${account.id}_${index + 1}`}
+                            type="hidden"
+                            value={section}
+                            key={index}
+                          />
+                        ))}
                       </div>
                     ) : null}
                     {!initialValue &&
